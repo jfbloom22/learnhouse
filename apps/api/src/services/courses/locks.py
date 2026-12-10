@@ -19,13 +19,14 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.usergroup_resources import UserGroupResource
 from src.db.usergroup_user import UserGroupUser
+from src.db.usergroups import UserGroup
 from src.db.users import AnonymousUser, APITokenUser, PublicUser
 from src.security.auth import resolve_acting_user_id
 from src.security.rbac.constants import ADMIN_OR_MAINTAINER_ROLE_IDS
 
 
-def usergroup_granted_resource_uuids_select(acting_user_id: int) -> Select:
-    """Resource UUIDs the user may access via UserGroupResource membership."""
+def usergroup_granted_resource_uuids_select(acting_user_id: int, org_id: int) -> Select:
+    """Resource UUIDs the user may access via UserGroupResource membership in one org."""
     return (
         select(UserGroupResource.resource_uuid)
         .join(
@@ -35,6 +36,9 @@ def usergroup_granted_resource_uuids_select(acting_user_id: int) -> Select:
                 UserGroupUser.user_id == acting_user_id,
             ),
         )
+        .join(UserGroup, UserGroup.id == UserGroupResource.usergroup_id)
+        .where(UserGroup.org_id == org_id)
+        .distinct()
     )
 
 

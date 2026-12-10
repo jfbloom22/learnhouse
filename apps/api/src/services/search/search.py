@@ -134,11 +134,12 @@ def _ilike_any(columns: Sequence[ColumnElement[Any]], pattern: str) -> ColumnEle
 
 def _activity_search_lock_visibility_filter(
     *,
+    org_id: int,
     is_anon: bool,
     acting_user_id: int,
 ) -> ColumnElement[bool]:
     """Match chapter/activity lock rules used by the TOC and activity read gate."""
-    granted_uuids = usergroup_granted_resource_uuids_select(acting_user_id)
+    granted_uuids = usergroup_granted_resource_uuids_select(acting_user_id, org_id)
     course_unlocked = Course.course_uuid.in_(granted_uuids)  # type: ignore[attr-defined]
 
     if is_anon:
@@ -341,6 +342,7 @@ async def search_across_org(
         if not admin_for_locks:
             activities_q = activities_q.where(
                 _activity_search_lock_visibility_filter(
+                    org_id=org.id,
                     is_anon=is_anon,
                     acting_user_id=acting_user_id,
                 )
