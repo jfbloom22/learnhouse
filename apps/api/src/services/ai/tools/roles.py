@@ -23,6 +23,7 @@ from src.db.roles import (
     RoleCreate,
     RoleTypeEnum,
     RoleUpdate,
+    UserGroupPermission,
 )
 from src.db.user_organizations import UserOrganization
 from src.security.rbac import AccessAction
@@ -62,9 +63,17 @@ class DashboardPatch(_Strict):
     action_access: bool | None = Field(None, description="Can open the admin dashboard (uses an admin seat).")
 
 
+class UserGroupPermissionPatch(PermissionPatch):
+    action_read_contacts: bool | None = Field(
+        None,
+        description="List group members with email and name (directory grant).",
+    )
+
+
 _PATCH_FOR = {
     Permission: PermissionPatch,
     PermissionsWithOwn: OwnPermissionPatch,
+    UserGroupPermission: UserGroupPermissionPatch,
     DashboardPermission: DashboardPatch,
 }
 _BUCKETS = list(Rights.model_fields)
