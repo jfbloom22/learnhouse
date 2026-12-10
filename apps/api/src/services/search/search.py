@@ -32,6 +32,7 @@ from src.services.communities.communities import (
     can_read_all_communities,
     community_read,
 )
+from src.services.courses.locks import usergroup_granted_resource_uuids_select
 from src.services.folders.folders import accessible_folder_ids_select
 from src.services.podcasts.podcasts import accessible_podcast_ids_query
 
@@ -129,6 +130,45 @@ def _ilike_any(columns: Sequence[ColumnElement[Any]], pattern: str) -> ColumnEle
     responsible for escaping; no string interpolation on user input.
     """
     return or_(*(column.ilike(pattern, escape=LIKE_ESCAPE_CHAR) for column in columns))
+
+
+def _activity_search_lock_visibility_filter(
+    *,
+    is_anon: bool,
+    acting_user_id: int,
+) -> ColumnElement[bool]:
+    """Match chapter/activity lock rules used by the TOC and activity read gate."""
+    granted_uuids = usergroup_granted_resource_uuids_select(acting_user_id)
+    course_unlocked = Course.course_uuid.in_(granted_uuids)  # type: ignore[attr-defined]
+
+    if is_anon:
+        chapter_ok: ColumnElement[bool] = or_(
+            Chapter.lock_type.is_(None),  # type: ignore[attr-defined]
+            Chapter.lock_type == ChapterLockType.PUBLIC,  # type: ignore[attr-defined]
+        )
+        activity_ok = Activity.lock_type == ActivityLockType.PUBLIC  # type: ignore[attr-defined]
+        return and_(chapter_ok, activity_ok)
+
+    chapter_ok = or_(
+        course_unlocked,
+        Chapter.lock_type.is_(None),  # type: ignore[attr-defined]
+        Chapter.lock_type == ChapterLockType.PUBLIC,  # type: ignore[attr-defined]
+        Chapter.lock_type == ChapterLockType.AUTHENTICATED,  # type: ignore[attr-defined]
+        and_(
+            Chapter.lock_type == ChapterLockType.RESTRICTED,  # type: ignore[attr-defined]
+            Chapter.chapter_uuid.in_(granted_uuids),  # type: ignore[attr-defined]
+        ),
+    )
+    activity_ok = or_(
+        course_unlocked,
+        Activity.lock_type == ActivityLockType.PUBLIC,  # type: ignore[attr-defined]
+        Activity.lock_type == ActivityLockType.AUTHENTICATED,  # type: ignore[attr-defined]
+        and_(
+            Activity.lock_type == ActivityLockType.RESTRICTED,  # type: ignore[attr-defined]
+            Activity.activity_uuid.in_(granted_uuids),  # type: ignore[attr-defined]
+        ),
+    )
+    return and_(chapter_ok, activity_ok)
 
 
 def _ilike_terms(
@@ -267,11 +307,11 @@ async def search_across_org(
     # A lesson is only as visible as its course, so the course filter that
     # ``search_courses`` applies is reused here; on top of that the lesson
     # must be published and sit in a chapter (orphans are not reachable in
-    # the reader). Lock tiers follow the playground rule: anonymous callers
-    # see public lessons only, members see public and sign-in-only ones, and
-    # usergroup-restricted lessons (or lessons in restricted chapters) stay
-    # out of search for everyone but org admins, exactly as the TOC hides
-    # them. Only names are matched: the body is a JSON document whose node
+    # the reader). Lock tiers match the chapter TOC and activity read gate:
+    # anonymous callers see public lessons only; members also see sign-in-only
+    # lessons and usergroup-restricted lessons they are entitled to via linked
+    # UserGroups (course, chapter, or activity grants). Org admins bypass the
+    # filter below. Only names are matched: the body is a JSON document whose node
     # names ("paragraph", "heading") would match almost any query.
     if isinstance(current_user, APITokenUser) and not token_has_right(
         current_user, "courses", "action_read"
@@ -299,20 +339,11 @@ async def search_across_org(
             )
         )
         if not admin_for_locks:
-            # Both columns are Postgres enums, so compare with enum members,
-            # never strings. A chapter row predating the lock column is NULL
-            # there and counts as public, like the TOC treats it.
-            activity_locks = [ActivityLockType.PUBLIC]
-            chapter_locks = [ChapterLockType.PUBLIC]
-            if not is_anon:
-                activity_locks.append(ActivityLockType.AUTHENTICATED)
-                chapter_locks.append(ChapterLockType.AUTHENTICATED)
             activities_q = activities_q.where(
-                Activity.lock_type.in_(activity_locks),  # type: ignore[attr-defined]
-                or_(
-                    Chapter.lock_type.is_(None),  # type: ignore[attr-defined]
-                    Chapter.lock_type.in_(chapter_locks),  # type: ignore[attr-defined]
-                ),
+                _activity_search_lock_visibility_filter(
+                    is_anon=is_anon,
+                    acting_user_id=acting_user_id,
+                )
             )
         activities_q = activities_q.order_by(
             Course.name, ChapterActivity.order, Activity.name

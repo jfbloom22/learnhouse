@@ -23,6 +23,9 @@ from src.db.courses.chapters import Chapter, LockType
 from src.db.courses.course_chapters import CourseChapter
 from src.db.courses.courses import Course
 from src.db.folders.folders import Folder
+from src.db.usergroup_resources import UserGroupResource
+from src.db.usergroup_user import UserGroupUser
+from src.db.usergroups import UserGroup
 from src.services.courses.courses import search_courses
 from src.services.search.normalization import (
     MAX_SEARCH_TERMS,
@@ -341,6 +344,49 @@ class TestActivitySearch:
             "Tier public",
             "Tier restricted",
         ]
+
+    @pytest.mark.asyncio
+    async def test_usergroup_unlocks_restricted_lesson_for_member(
+        self, db, org, regular_user, mock_request
+    ):
+        course = await _make_course(db, org, id=471, name="Course G")
+        chapter = await _make_chapter(db, org, course, id=471)
+        locked = await _make_activity(
+            db,
+            org,
+            course,
+            chapter,
+            id=471,
+            name="Tier restricted member",
+            lock_type=ActivityLockType.RESTRICTED,
+        )
+        ug = UserGroup(
+            id=71,
+            org_id=org.id,
+            name="search-test-group",
+            description="",
+            usergroup_uuid="usergroup_search_71",
+        )
+        db.add(ug)
+        await db.commit()
+        db.add(
+            UserGroupResource(
+                usergroup_id=ug.id,
+                resource_uuid=locked.activity_uuid,
+                org_id=org.id,
+            )
+        )
+        db.add(UserGroupUser(usergroup_id=ug.id, user_id=regular_user.id, org_id=org.id))
+        await db.commit()
+
+        with _no_course_search(), patch(
+            "src.services.search.search.is_org_member", return_value=True
+        ):
+            res = await search_across_org(
+                mock_request, regular_user, "test-org", "tier restricted", db
+            )
+
+        assert [a.name for a in res.activities] == ["Tier restricted member"]
 
     @pytest.mark.asyncio
     async def test_lessons_are_paginated_and_counted(

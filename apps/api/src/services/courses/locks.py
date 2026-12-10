@@ -13,7 +13,8 @@ to be checked at once without N+1 queries.
 
 from typing import Iterable
 
-from sqlmodel import select
+from sqlalchemy import Select
+from sqlmodel import and_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.db.usergroup_resources import UserGroupResource
@@ -21,6 +22,20 @@ from src.db.usergroup_user import UserGroupUser
 from src.db.users import AnonymousUser, APITokenUser, PublicUser
 from src.security.auth import resolve_acting_user_id
 from src.security.rbac.constants import ADMIN_OR_MAINTAINER_ROLE_IDS
+
+
+def usergroup_granted_resource_uuids_select(acting_user_id: int) -> Select:
+    """Resource UUIDs the user may access via UserGroupResource membership."""
+    return (
+        select(UserGroupResource.resource_uuid)
+        .join(
+            UserGroupUser,
+            and_(
+                UserGroupUser.usergroup_id == UserGroupResource.usergroup_id,
+                UserGroupUser.user_id == acting_user_id,
+            ),
+        )
+    )
 
 
 async def is_org_admin(user_id: int, org_id: int, db_session: AsyncSession) -> bool:
