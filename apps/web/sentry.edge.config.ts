@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { scrubSentryBreadcrumb, scrubSentryEvent } from "./services/utils/ts/scrubUrl";
+import { LEARNHOUSE_WEB_SENTRY_DATA_COLLECTION } from "./lib/errors/sentryPrivacy";
 
 // Edge runtime can't use fs, so use process.env with non-NEXT_PUBLIC fallback (available at runtime)
 const SENTRY_DSN = process.env.NEXT_PUBLIC_LEARNHOUSE_SENTRY_DSN || process.env.LEARNHOUSE_SENTRY_DSN;
@@ -9,7 +10,8 @@ if (SENTRY_DSN) {
   Sentry.init({
     dsn: SENTRY_DSN,
     environment: LEARNHOUSE_ENV,
-    tracesSampleRate: LEARNHOUSE_ENV === "dev" ? 1.0 : 0.1,
+    tracesSampleRate: 0,
+    dataCollection: { ...LEARNHOUSE_WEB_SENTRY_DATA_COLLECTION },
     beforeSend(event, hint) {
       const msg =
         (hint?.originalException as Error)?.message ??
