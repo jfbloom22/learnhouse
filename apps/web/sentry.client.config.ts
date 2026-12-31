@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { scrubSentryBreadcrumb, scrubSentryEvent } from "./services/utils/ts/scrubUrl";
 import { isClientNoise } from "./lib/errors/sentryNoise";
+import { LEARNHOUSE_WEB_SENTRY_DATA_COLLECTION } from "./lib/errors/sentryPrivacy";
 
 const rc = typeof window !== 'undefined' ? (window as any).__RUNTIME_CONFIG__ || {} : {};
 const SENTRY_DSN = rc.NEXT_PUBLIC_LEARNHOUSE_SENTRY_DSN || process.env.NEXT_PUBLIC_LEARNHOUSE_SENTRY_DSN;
@@ -11,12 +12,10 @@ if (SENTRY_DSN) {
     dsn: SENTRY_DSN,
     tunnel: '/monitoring',
     environment: LEARNHOUSE_ENV,
-    tracesSampleRate: LEARNHOUSE_ENV === "dev" ? 1.0 : 0.1,
-    replaysSessionSampleRate: 0.0,
-    replaysOnErrorSampleRate: 0.1,
-    integrations: [
-      Sentry.replayIntegration(),
-    ],
+    tracesSampleRate: 0,
+    replaysSessionSampleRate: 0,
+    replaysOnErrorSampleRate: 0,
+    dataCollection: { ...LEARNHOUSE_WEB_SENTRY_DATA_COLLECTION },
     // Errors thrown by code we don't ship. Wallet/password-manager extensions
     // inject scripts into every page, and when their own message ports die the
     // rejection is attributed to whatever page they were injected into: ours.
